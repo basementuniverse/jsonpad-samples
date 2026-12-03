@@ -381,8 +381,8 @@ every reader's browser.
 
 **Going too fast.** Every JSONPad plan limits how quickly an account can make
 requests; on the free plan it's one every 100ms, shared by everyone using the
-app. `retrying()` in `app.js` waits a moment and tries again when a request is
-refused for that (a `429` response).
+app. The client is made with the SDK's `retry` option, so it waits and tries
+again when a request is refused for that (a `429` response).
 
 ## Ideas for taking it further
 

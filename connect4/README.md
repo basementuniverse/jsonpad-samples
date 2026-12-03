@@ -404,9 +404,9 @@ cancelled games refresh the lobby. When the page can't get a realtime
 connection, it checks the open game every five seconds instead.
 
 **Going too fast.** Every plan limits how quickly an account can make requests:
-one every 100ms on the free plan, shared by everyone playing. `retrying()`
-waits a moment and tries again when a request is refused for that (a `429`
-response).
+one every 100ms on the free plan, shared by everyone playing. The client is
+made with the SDK's `retry` option, so it waits and tries again when a request
+is refused for that (a `429` response).
 
 ## Changing the rules
 

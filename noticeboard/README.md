@@ -342,8 +342,9 @@ only `{ x, y }`. Whichever lands last doesn't undo the other.
 **Dragging.** A note moves on your screen while you drag it, and is saved when
 you let go. Saving every step of a drag would be a lot of requests: every plan
 limits how quickly an account can make them (one every 100ms on the free
-plan, shared by everyone using the app). `retrying()` in `app.js` waits a
-moment and tries again if a request is refused for going too fast.
+plan, shared by everyone using the app). The client is made with the SDK's
+`retry` option, so it waits and tries again if a request is refused for going
+too fast.
 
 **The rules.** The list's schema describes one version of a note, so it can't
 tell whether a note's colour just changed. [`rules/notes.rules`](rules/notes.rules)

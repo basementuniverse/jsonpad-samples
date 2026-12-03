@@ -22,8 +22,20 @@ const POLL_INTERVAL_MS = 5000;
 // this long, to show the new count
 const COUNTED_AFTER_MS = 1500;
 
+// Every plan limits how quickly an account can make requests: on the free plan
+// it's one every 100ms, shared by everyone using the app, so two requests in a
+// row can be told to slow down (a 429). With retry, the SDK waits as long as
+// the API asks (a second) and sends the request again. A longer wait (the
+// per-minute limit) isn't worth it, so maxWait gives up on those at once
+const RETRY = { retry: { attempts: 5, maxWait: 1 } };
+
 // Once someone signs in, this client sends their identity with every request
-const jsonpad = new JSONPad.default(JSONPAD_TOKEN);
+const jsonpad = new JSONPad.default(
+  JSONPAD_TOKEN,
+  undefined,
+  undefined,
+  RETRY
+);
 
 // A request made with an identity only sees the items that identity created.
 // Everyone sees every post, so posts are read without one
@@ -43,45 +55,16 @@ const counting = new Set();
 // -----------------------------------------------------------------------------
 
 /**
- * Make a request, and try it again if JSONPad says we're going too fast
- *
- * Every plan limits how quickly an account can make requests. On the free
- * plan it's one request every 100ms, shared by everyone using the app, so two
- * requests in a row can be told to slow down (a 429). A short wait is retried;
- * a long one (the per-minute limit) isn't
- */
-async function retrying(request, attempts = 5) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await request();
-    } catch (error) {
-      const wait = error?.retryAfter ?? 1;
-      if (error?.status !== 429 || attempt === attempts || wait > 1) {
-        throw error;
-      }
-      await new Promise(resolve => setTimeout(resolve, 150 * attempt));
-    }
-  }
-}
-
-/**
- * Something readable from an SDK error, whose message is the response body
+ * Something readable from an SDK error
  */
 function describeError(error) {
-  let body;
-  try {
-    body = JSON.parse(error.message);
-  } catch {
-    return error?.message ?? String(error);
-  }
-
   // A validation error lists what's wrong with each field
-  const reasons = [...(body.message ?? '').matchAll(/"msg":"([^"]*)"/g)];
+  const reasons = [...(error?.apiMessage ?? '').matchAll(/"msg":"([^"]*)"/g)];
   if (reasons.length > 0) {
     return reasons.map(([, reason]) => reason).join(', ');
   }
 
-  return body.message ?? error.message;
+  return error?.message ?? String(error);
 }
 
 // -----------------------------------------------------------------------------
@@ -126,7 +109,7 @@ async function signIn(name) {
   };
 
   try {
-    return await retrying(() => jsonpad.loginIdentity(credentials));
+    return await jsonpad.loginIdentity(credentials);
   } catch (error) {
     // IDENTITY_NOT_AUTHENTICATED: nobody has used this name yet
     if (error?.code !== 20008) {
@@ -134,8 +117,8 @@ async function signIn(name) {
     }
   }
 
-  await retrying(() => jsonpad.registerIdentity(credentials));
-  return retrying(() => jsonpad.loginIdentity(credentials));
+  await jsonpad.registerIdentity(credentials);
+  return jsonpad.loginIdentity(credentials);
 }
 
 elements.signInForm.addEventListener('submit', async event => {
@@ -174,18 +157,17 @@ elements.signInForm.addEventListener('submit', async event => {
 async function refresh() {
   // The posts list has a sortable index on /voteCount, so JSONPad can put the
   // most popular posts first
-  const page = await retrying(() =>
-    jsonpad.fetchItems(
-      POSTS,
-      { order: 'votes', direction: 'desc', includeData: true, limit: 50 },
-      withoutIdentity
-    )
+  const page = await jsonpad.fetchItems(
+    POSTS,
+    { order: 'votes', direction: 'desc', includeData: true, limit: 50 },
+    withoutIdentity
   );
   posts = page.data;
 
   // Made with the identity, so this only finds this person's own votes
-  const votes = await retrying(() =>
-    jsonpad.fetchItems(VOTES, { includeData: true, limit: 100 })
+  const votes = await jsonpad.fetchItems(
+    VOTES,
+    { includeData: true, limit: 100 }
   );
   myVotes = new Map(votes.data.map(vote => [vote.data.postId, vote.id]));
 
@@ -205,9 +187,7 @@ elements.postForm.addEventListener('submit', async event => {
 
   try {
     // The rules insist a new post starts with no votes
-    await retrying(() =>
-      jsonpad.createItem(POSTS, { data: { title, voteCount: 0 } })
-    );
+    await jsonpad.createItem(POSTS, { data: { title, voteCount: 0 } });
     elements.title.value = '';
     await refresh();
   } catch (error) {
@@ -223,16 +203,14 @@ async function toggleVote(post) {
 
     if (voteId) {
       // Taking a vote back deletes it. The flow takes one off the count
-      await retrying(() => jsonpad.deleteItem(VOTES, voteId));
+      await jsonpad.deleteItem(VOTES, voteId);
       myVotes.delete(post.id);
     } else {
       // The key is an alias, which JSONPad keeps unique, so the same person
       // can't vote for the same post twice. The flow adds one to the count
-      const vote = await retrying(() =>
-        jsonpad.createItem(VOTES, {
-          data: { postId: post.id, key: `${me.id}:${post.id}` },
-        })
-      );
+      const vote = await jsonpad.createItem(VOTES, {
+        data: { postId: post.id, key: `${me.id}:${post.id}` },
+      });
       myVotes.set(post.id, vote.id);
     }
   } catch (error) {

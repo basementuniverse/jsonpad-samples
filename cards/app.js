@@ -16,8 +16,20 @@ const SHARED_PASSWORD = 'twenty-one';
 // Without a realtime connection, look for the other player's moves this often
 const POLL_INTERVAL_MS = 5000;
 
+// Every plan limits how quickly an account can make requests: on the free plan
+// it's one every 100ms, shared by everyone using the app, so two requests in a
+// row can be told to slow down (a 429). With retry, the SDK waits as long as
+// the API asks (a second) and sends the request again. A longer wait (the
+// per-minute limit) isn't worth it, so maxWait gives up on those at once
+const RETRY = { retry: { attempts: 5, maxWait: 1 } };
+
 // Once a player signs in, this client sends their identity with every request
-const jsonpad = new JSONPad.default(JSONPAD_TOKEN);
+const jsonpad = new JSONPad.default(
+  JSONPAD_TOKEN,
+  undefined,
+  undefined,
+  RETRY
+);
 const realtime = new JSONPadRealtime.default(JSONPAD_TOKEN);
 
 // A request made with an identity only sees the items that identity created.
@@ -33,29 +45,6 @@ let game = null;
 // -----------------------------------------------------------------------------
 
 /**
- * Make a request, and try it again if JSONPad says we're going too fast
- *
- * Every plan limits how quickly an account can make requests. On the free
- * plan it's one request every 100ms, shared by everyone using the app, so two
- * requests in a row can be told to slow down (a 429). The error says how many
- * seconds to wait, rounded up to a whole second, so a short wait is retried
- * sooner than that. A long one (the per-minute limit) isn't retried at all
- */
-async function retrying(request, attempts = 5) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await request();
-    } catch (error) {
-      const wait = error?.retryAfter ?? 1;
-      if (error?.status !== 429 || attempt === attempts || wait > 1) {
-        throw error;
-      }
-      await new Promise(resolve => setTimeout(resolve, 150 * attempt));
-    }
-  }
-}
-
-/**
  * Something readable from an SDK error
  */
 function describeError(error) {
@@ -65,20 +54,13 @@ function describeError(error) {
     return error.flowMessage;
   }
 
-  let body;
-  try {
-    body = JSON.parse(error.message);
-  } catch {
-    return error?.message ?? String(error);
-  }
-
   // A validation error lists what's wrong with each field
-  const reasons = [...(body.message ?? '').matchAll(/"msg":"([^"]*)"/g)];
+  const reasons = [...(error?.apiMessage ?? '').matchAll(/"msg":"([^"]*)"/g)];
   if (reasons.length > 0) {
     return reasons.map(([, reason]) => reason).join(', ');
   }
 
-  return body.message ?? error.message;
+  return error?.message ?? String(error);
 }
 
 /**
@@ -88,7 +70,7 @@ function describeError(error) {
  * says which move it is: new-game, join, draw or stand
  */
 function play(action, input = {}) {
-  return retrying(() => jsonpad.runFlow('cards', { action, ...input }));
+  return jsonpad.runFlow('cards', { action, ...input });
 }
 
 // -----------------------------------------------------------------------------
@@ -141,7 +123,7 @@ async function signIn(name) {
   };
 
   try {
-    return await retrying(() => jsonpad.loginIdentity(credentials));
+    return await jsonpad.loginIdentity(credentials);
   } catch (error) {
     // IDENTITY_NOT_AUTHENTICATED: nobody has played with this name yet
     if (error?.code !== 20008) {
@@ -149,8 +131,8 @@ async function signIn(name) {
     }
   }
 
-  await retrying(() => jsonpad.registerIdentity(credentials));
-  return retrying(() => jsonpad.loginIdentity(credentials));
+  await jsonpad.registerIdentity(credentials);
+  return jsonpad.loginIdentity(credentials);
 }
 
 elements.signInForm.addEventListener('submit', async event => {
@@ -214,18 +196,16 @@ async function refreshLobby() {
   // The list has an index on /status with filtering turned on, so JSONPad can
   // pick out the games in each state for us
   const fetchGames = (status, limit) =>
-    retrying(() =>
-      jsonpad.fetchItems(
-        GAMES,
-        {
-          status,
-          includeData: true,
-          limit,
-          order: 'updatedAt',
-          direction: 'desc',
-        },
-        withoutIdentity
-      )
+    jsonpad.fetchItems(
+      GAMES,
+      {
+        status,
+        includeData: true,
+        limit,
+        order: 'updatedAt',
+        direction: 'desc',
+      },
+      withoutIdentity
     );
   const waiting = await fetchGames('waiting', 20);
   const playing = await fetchGames('playing', 50);
@@ -321,8 +301,11 @@ function closeGame() {
 }
 
 function fetchGame(gameId) {
-  return retrying(() =>
-    jsonpad.fetchItem(GAMES, gameId, { includeData: true }, withoutIdentity)
+  return jsonpad.fetchItem(
+    GAMES,
+    gameId,
+    { includeData: true },
+    withoutIdentity
   );
 }
 

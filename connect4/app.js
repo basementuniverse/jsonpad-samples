@@ -21,8 +21,20 @@ const TURN_LIMIT_MS = 2 * 60 * 1000;
 // Without a realtime connection, look for the other player's moves this often
 const POLL_INTERVAL_MS = 5000;
 
+// Every plan limits how quickly an account can make requests: on the free plan
+// it's one every 100ms, shared by everyone using the app, so two requests in a
+// row can be told to slow down (a 429). With retry, the SDK waits as long as
+// the API asks (a second) and sends the request again. A longer wait (the
+// per-minute limit) isn't worth it, so maxWait gives up on those at once
+const RETRY = { retry: { attempts: 5, maxWait: 1 } };
+
 // Once a player signs in, this client sends their identity with every request
-const jsonpad = new JSONPad.default(JSONPAD_TOKEN);
+const jsonpad = new JSONPad.default(
+  JSONPAD_TOKEN,
+  undefined,
+  undefined,
+  RETRY
+);
 const realtime = new JSONPadRealtime.default(JSONPAD_TOKEN);
 
 // A request made with an identity only sees the items that identity created.
@@ -37,46 +49,16 @@ let game = null;
 // -----------------------------------------------------------------------------
 
 /**
- * Make a request, and try it again if JSONPad says we're going too fast
- *
- * Every plan limits how quickly an account can make requests. On the free
- * plan it's one request every 100ms, shared by everyone using the app, so two
- * requests in a row can be told to slow down (a 429). The error says how many
- * seconds to wait, rounded up to a whole second, so a short wait is retried
- * sooner than that. A long one (the per-minute limit) isn't retried at all
- */
-async function retrying(request, attempts = 5) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await request();
-    } catch (error) {
-      const wait = error?.retryAfter ?? 1;
-      if (error?.status !== 429 || attempt === attempts || wait > 1) {
-        throw error;
-      }
-      await new Promise(resolve => setTimeout(resolve, 150 * attempt));
-    }
-  }
-}
-
-/**
- * Something readable from an SDK error, whose message is the response body
+ * Something readable from an SDK error
  */
 function describeError(error) {
-  let body;
-  try {
-    body = JSON.parse(error.message);
-  } catch {
-    return error?.message ?? String(error);
-  }
-
   // A validation error lists what's wrong with each field
-  const reasons = [...(body.message ?? '').matchAll(/"msg":"([^"]*)"/g)];
+  const reasons = [...(error?.apiMessage ?? '').matchAll(/"msg":"([^"]*)"/g)];
   if (reasons.length > 0) {
     return reasons.map(([, reason]) => reason).join(', ');
   }
 
-  return body.message ?? error.message;
+  return error?.message ?? String(error);
 }
 
 // -----------------------------------------------------------------------------
@@ -133,7 +115,7 @@ async function signIn(name) {
   };
 
   try {
-    return await retrying(() => jsonpad.loginIdentity(credentials));
+    return await jsonpad.loginIdentity(credentials);
   } catch (error) {
     // IDENTITY_NOT_AUTHENTICATED: nobody has played with this name yet
     if (error?.code !== 20008) {
@@ -141,8 +123,8 @@ async function signIn(name) {
     }
   }
 
-  await retrying(() => jsonpad.registerIdentity(credentials));
-  return retrying(() => jsonpad.loginIdentity(credentials));
+  await jsonpad.registerIdentity(credentials);
+  return jsonpad.loginIdentity(credentials);
 }
 
 elements.signInForm.addEventListener('submit', async event => {
@@ -204,31 +186,27 @@ function emptyRow(text) {
 async function refreshLobby() {
   // The list has an index on /status with filtering turned on, so JSONPad can
   // pick out the games in each state for us
-  const waiting = await retrying(() =>
-    jsonpad.fetchItems(
-      JSONPAD_LIST,
-      {
-        status: 'waiting',
-        includeData: true,
-        limit: 20,
-        order: 'createdAt',
-        direction: 'desc',
-      },
-      withoutIdentity
-    )
+  const waiting = await jsonpad.fetchItems(
+    JSONPAD_LIST,
+    {
+      status: 'waiting',
+      includeData: true,
+      limit: 20,
+      order: 'createdAt',
+      direction: 'desc',
+    },
+    withoutIdentity
   );
-  const started = await retrying(() =>
-    jsonpad.fetchItems(
-      JSONPAD_LIST,
-      {
-        status: 'started',
-        includeData: true,
-        limit: 50,
-        order: 'updatedAt',
-        direction: 'desc',
-      },
-      withoutIdentity
-    )
+  const started = await jsonpad.fetchItems(
+    JSONPAD_LIST,
+    {
+      status: 'started',
+      includeData: true,
+      limit: 50,
+      order: 'updatedAt',
+      direction: 'desc',
+    },
+    withoutIdentity
   );
 
   const isMine = item => item.data.participantIds.includes(me.id);
@@ -271,21 +249,19 @@ elements.newGame.addEventListener('click', async () => {
   hideError();
 
   try {
-    const item = await retrying(() =>
-      jsonpad.createItem(JSONPAD_LIST, {
-        description: `${me.displayName || me.name}'s game`,
-        data: {
-          status: 'waiting',
-          participantIds: [me.id],
-          currentPlayerId: null,
-          winnerId: null,
-          // Replaced with the time by JSONPad, so a client can't choose it
-          turnStartedAt: '$jsonpad-var:now',
-          board: emptyBoard(),
-          moves: [],
-        },
-      })
-    );
+    const item = await jsonpad.createItem(JSONPAD_LIST, {
+      description: `${me.displayName || me.name}'s game`,
+      data: {
+        status: 'waiting',
+        participantIds: [me.id],
+        currentPlayerId: null,
+        winnerId: null,
+        // Replaced with the time by JSONPad, so a client can't choose it
+        turnStartedAt: '$jsonpad-var:now',
+        board: emptyBoard(),
+        moves: [],
+      },
+    });
 
     openGame(item);
   } catch (error) {
@@ -300,15 +276,13 @@ async function joinGame(item) {
     // replaceItemData() sends the whole game, and it replaces what's there.
     // updateItemData() would merge it in instead, and merging two arrays
     // joins them together, which the rules would (rightly) refuse
-    const updated = await retrying(() =>
-      jsonpad.replaceItemData(JSONPAD_LIST, item.id, {
-        ...item.data,
-        participantIds: [...item.data.participantIds, me.id],
-        status: 'started',
-        currentPlayerId: item.data.participantIds[0],
-        turnStartedAt: '$jsonpad-var:now',
-      })
-    );
+    const updated = await jsonpad.replaceItemData(JSONPAD_LIST, item.id, {
+      ...item.data,
+      participantIds: [...item.data.participantIds, me.id],
+      status: 'started',
+      currentPlayerId: item.data.participantIds[0],
+      turnStartedAt: '$jsonpad-var:now',
+    });
 
     openGame(updated);
   } catch (error) {
@@ -325,7 +299,7 @@ elements.leave.addEventListener('click', async () => {
 elements.cancel.addEventListener('click', async () => {
   try {
     // Allowed by the rules only while nobody else has joined
-    await retrying(() => jsonpad.deleteItem(JSONPAD_LIST, game.id));
+    await jsonpad.deleteItem(JSONPAD_LIST, game.id);
     closeGame();
     await refreshLobby();
   } catch (error) {
@@ -353,13 +327,11 @@ function closeGame() {
 
 async function reloadGame() {
   try {
-    game = await retrying(() =>
-      jsonpad.fetchItem(
-        JSONPAD_LIST,
-        game.id,
-        { includeData: true },
-        withoutIdentity
-      )
+    game = await jsonpad.fetchItem(
+      JSONPAD_LIST,
+      game.id,
+      { includeData: true },
+      withoutIdentity
     );
     render();
   } catch (error) {
@@ -434,17 +406,15 @@ async function play(column) {
   hideError();
 
   try {
-    game = await retrying(() =>
-      jsonpad.replaceItemData(JSONPAD_LIST, game.id, {
-        ...game.data,
-        board,
-        moves: [...game.data.moves, { playerId: me.id, column }],
-        currentPlayerId: won ? game.data.currentPlayerId : opponent,
-        status: won || full ? 'finished' : 'started',
-        winnerId: won ? me.id : null,
-        turnStartedAt: '$jsonpad-var:now',
-      })
-    );
+    game = await jsonpad.replaceItemData(JSONPAD_LIST, game.id, {
+      ...game.data,
+      board,
+      moves: [...game.data.moves, { playerId: me.id, column }],
+      currentPlayerId: won ? game.data.currentPlayerId : opponent,
+      status: won || full ? 'finished' : 'started',
+      winnerId: won ? me.id : null,
+      turnStartedAt: '$jsonpad-var:now',
+    });
     render();
   } catch (error) {
     // The rules refused it. Fetch the game again: someone else probably moved
@@ -457,13 +427,11 @@ async function claimSlowTurn() {
   hideError();
 
   try {
-    game = await retrying(() =>
-      jsonpad.replaceItemData(JSONPAD_LIST, game.id, {
-        ...game.data,
-        currentPlayerId: me.id,
-        turnStartedAt: '$jsonpad-var:now',
-      })
-    );
+    game = await jsonpad.replaceItemData(JSONPAD_LIST, game.id, {
+      ...game.data,
+      currentPlayerId: me.id,
+      turnStartedAt: '$jsonpad-var:now',
+    });
     render();
   } catch (error) {
     showError(error);

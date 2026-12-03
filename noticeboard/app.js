@@ -18,7 +18,19 @@ const POLL_INTERVAL_MS = 10000;
 
 const configured = !JSONPAD_TOKEN.startsWith('PASTE');
 
-const jsonpad = new JSONPad.default(JSONPAD_TOKEN);
+// Every plan limits how quickly an account can make requests: on the free plan
+// it's one every 100ms, shared by everyone using the app, so two requests in a
+// row can be told to slow down (a 429). With retry, the SDK waits as long as
+// the API asks (a second) and sends the request again. A longer wait (the
+// per-minute limit) isn't worth it, so maxWait gives up on those at once
+const RETRY = { retry: { attempts: 5, maxWait: 1 } };
+
+const jsonpad = new JSONPad.default(
+  JSONPAD_TOKEN,
+  undefined,
+  undefined,
+  RETRY
+);
 const realtime = new JSONPadRealtime.default(JSONPAD_TOKEN);
 
 const board = document.querySelector('.board');
@@ -33,37 +45,10 @@ const notes = new Map();
 // -----------------------------------------------------------------------------
 
 /**
- * Make a request, and try it again if JSONPad says we're going too fast
- *
- * Every plan limits how quickly an account can make requests. On the free
- * plan it's one request every 100ms, shared by everyone using the app, so two
- * requests in a row can be told to slow down (a 429). The error says how many
- * seconds to wait, rounded up to a whole second, so a short wait is retried
- * sooner than that. A long one (the per-minute limit) isn't retried at all
- */
-async function retrying(request, attempts = 5) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await request();
-    } catch (error) {
-      const wait = error?.retryAfter ?? 1;
-      if (error?.status !== 429 || attempt === attempts || wait > 1) {
-        throw error;
-      }
-      await new Promise(resolve => setTimeout(resolve, 150 * attempt));
-    }
-  }
-}
-
-/**
- * Something readable from an SDK error, whose message is the response body
+ * Something readable from an SDK error
  */
 function describeError(error) {
-  try {
-    return JSON.parse(error.message).message;
-  } catch {
-    return error?.message ?? String(error);
-  }
+  return error?.message ?? String(error);
 }
 
 function reportError(error) {
@@ -179,11 +164,9 @@ function createNoteElement(id, noteColour) {
 
 async function addNote(x, y) {
   try {
-    const item = await retrying(() =>
-      jsonpad.createItem(JSONPAD_LIST, {
-        data: { colour, x, y, content: '' },
-      })
-    );
+    const item = await jsonpad.createItem(JSONPAD_LIST, {
+      data: { colour, x, y, content: '' },
+    });
     showNote(item.id, item.data);
     notes.get(item.id).textarea.focus();
   } catch (error) {
@@ -197,13 +180,11 @@ async function saveText(note) {
   try {
     // updateItemData() merges what we send into the item, so this only
     // changes the text, and leaves the colour and position as they are
-    await retrying(() =>
-      jsonpad.updateItemData(
-        JSONPAD_LIST,
-        note.id,
-        { content },
-        { includeData: false }
-      )
+    await jsonpad.updateItemData(
+      JSONPAD_LIST,
+      note.id,
+      { content },
+      { includeData: false }
     );
   } catch (error) {
     reportError(error);
@@ -217,13 +198,11 @@ async function saveText(note) {
 
 async function savePosition(note, x, y) {
   try {
-    await retrying(() =>
-      jsonpad.updateItemData(
-        JSONPAD_LIST,
-        note.id,
-        { x, y },
-        { includeData: false }
-      )
+    await jsonpad.updateItemData(
+      JSONPAD_LIST,
+      note.id,
+      { x, y },
+      { includeData: false }
     );
   } catch (error) {
     reportError(error);
@@ -232,7 +211,7 @@ async function savePosition(note, x, y) {
 
 async function takeDown(note) {
   try {
-    await retrying(() => jsonpad.deleteItem(JSONPAD_LIST, note.id));
+    await jsonpad.deleteItem(JSONPAD_LIST, note.id);
     removeNote(note.id);
   } catch (error) {
     reportError(error);
@@ -323,15 +302,13 @@ async function loadNotes() {
   // A page can hold up to 100 items. The board isn't likely to have more than
   // a few pages' worth, but stop at 10 pages just in case
   for (let page = 1; page <= 10; page++) {
-    const response = await retrying(() =>
-      jsonpad.fetchItems(JSONPAD_LIST, {
-        includeData: true,
-        limit: 100,
-        page,
-        order: 'createdAt',
-        direction: 'asc',
-      })
-    );
+    const response = await jsonpad.fetchItems(JSONPAD_LIST, {
+      includeData: true,
+      limit: 100,
+      page,
+      order: 'createdAt',
+      direction: 'asc',
+    });
 
     for (const item of response.data) {
       seen.add(item.id);
@@ -395,8 +372,10 @@ async function handleChange(event) {
   }
 
   try {
-    const fetched = await retrying(() =>
-      jsonpad.fetchItem(JSONPAD_LIST, item.id, { includeData: true })
+    const fetched = await jsonpad.fetchItem(
+      JSONPAD_LIST,
+      item.id,
+      { includeData: true }
     );
     showNote(fetched.id, fetched.data);
   } catch (error) {

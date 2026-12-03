@@ -36,11 +36,19 @@ function saveSession(token) {
   } catch {}
 }
 
+// Every plan limits how quickly an account can make requests: on the free plan
+// it's one every 100ms, shared by everyone using the app, so two requests in a
+// row can be told to slow down (a 429). With retry, the SDK waits as long as
+// the API asks (a second) and sends the request again. A longer wait (the
+// per-minute limit) isn't worth it, so maxWait gives up on those at once
+const RETRY = { retry: { attempts: 5, maxWait: 1 } };
+
 // Once an author signs in, this client sends their identity with every request
 const jsonpad = new JSONPad.default(
   JSONPAD_TOKEN,
   IDENTITY_GROUP,
-  savedSession()
+  savedSession(),
+  RETRY
 );
 
 // A request made with an identity only sees the items that identity created,
@@ -52,40 +60,10 @@ const withoutIdentity = { ignore: true };
 // -----------------------------------------------------------------------------
 
 /**
- * Make a request, and try it again if JSONPad says we're going too fast
- *
- * Every plan limits how quickly an account can make requests. On the free
- * plan it's one request every 100ms, shared by everyone using the app, so two
- * requests in a row can be told to slow down (a 429). The error says how many
- * seconds to wait, rounded up to a whole second, so a short wait is retried
- * sooner than that. A long one (the per-minute limit) isn't retried at all
- */
-async function retrying(request, attempts = 5) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await request();
-    } catch (error) {
-      const wait = error?.retryAfter ?? 1;
-      if (error?.status !== 429 || attempt === attempts || wait > 1) {
-        throw error;
-      }
-      await new Promise(resolve => setTimeout(resolve, 150 * attempt));
-    }
-  }
-}
-
-/**
- * Something readable from an SDK error, whose message is the response body
+ * Something readable from an SDK error
  */
 function describeError(error) {
-  let body;
-  try {
-    body = JSON.parse(error.message);
-  } catch {
-    return error?.message ?? String(error);
-  }
-
-  switch (body.code) {
+  switch (error?.code) {
     case 20008: // IDENTITY_NOT_AUTHENTICATED
       return "That username and password don't match.";
     case 20003: // IDENTITY_UNABLE_TO_CREATE
@@ -93,12 +71,12 @@ function describeError(error) {
   }
 
   // A validation error lists what's wrong with each field
-  const reasons = [...(body.message ?? '').matchAll(/"msg":"([^"]*)"/g)];
+  const reasons = [...(error?.apiMessage ?? '').matchAll(/"msg":"([^"]*)"/g)];
   if (reasons.length > 0) {
     return reasons.map(([, reason]) => reason).join(', ');
   }
 
-  return body.message ?? error.message;
+  return error?.message ?? String(error);
 }
 
 // -----------------------------------------------------------------------------
@@ -184,7 +162,7 @@ const app = Vue.createApp({
     // expired, forget it and start again without it
     if (savedSession()) {
       try {
-        this.me = await retrying(() => jsonpad.fetchSelfIdentity());
+        this.me = await jsonpad.fetchSelfIdentity();
       } catch (error) {
         if (error?.status === 401) {
           saveSession(null);
@@ -236,8 +214,10 @@ const app = Vue.createApp({
       this.error = null;
 
       try {
-        const response = await retrying(() =>
-          jsonpad.fetchItems(JSONPAD_LIST, parameters, withoutIdentity)
+        const response = await jsonpad.fetchItems(
+          JSONPAD_LIST,
+          parameters,
+          withoutIdentity
         );
         this.articles = response.data;
         this.total = response.total;
@@ -262,12 +242,10 @@ const app = Vue.createApp({
       try {
         // Searches the indexes with searching turned on (title and summary),
         // and returns the best matches first
-        const results = await retrying(() =>
-          jsonpad.searchList(JSONPAD_LIST, query, {
-            includeItems: true,
-            includeData: true,
-          })
-        );
+        const results = await jsonpad.searchList(JSONPAD_LIST, query, {
+          includeItems: true,
+          includeData: true,
+        });
         this.searchResults = results.map(result => result.item);
       } catch (error) {
         this.error = describeError(error);
@@ -310,14 +288,12 @@ const app = Vue.createApp({
 
       try {
         if (this.authMode === 'register') {
-          await retrying(() => jsonpad.registerIdentity(credentials));
+          await jsonpad.registerIdentity(credentials);
         }
 
         // loginIdentity() remembers the session, so from now on every request
         // this client makes is made as this author
-        const [identity, token] = await retrying(() =>
-          jsonpad.loginIdentity(credentials)
-        );
+        const [identity, token] = await jsonpad.loginIdentity(credentials);
 
         saveSession(token);
         this.me = identity;
@@ -329,7 +305,7 @@ const app = Vue.createApp({
 
     async logout() {
       try {
-        await retrying(() => jsonpad.logoutIdentity());
+        await jsonpad.logoutIdentity();
       } catch (error) {
         // The session had already ended, which is what we wanted anyway
       }
@@ -370,30 +346,26 @@ const app = Vue.createApp({
 
       try {
         if (id === null) {
-          await retrying(() =>
-            jsonpad.createItem(JSONPAD_LIST, {
-              data: {
-                title,
-                summary,
-                category,
-                content,
-                author: this.me.name,
-                // Replaced with the time by JSONPad, so nobody can backdate
-                // an article. The write rules check this
-                publishedAt: '$jsonpad-var:now',
-              },
-            })
-          );
-        } else {
-          // Merged into the article, so author and publishedAt stay as they are
-          await retrying(() =>
-            jsonpad.updateItemData(JSONPAD_LIST, id, {
+          await jsonpad.createItem(JSONPAD_LIST, {
+            data: {
               title,
               summary,
               category,
               content,
-            })
-          );
+              author: this.me.name,
+              // Replaced with the time by JSONPad, so nobody can backdate
+              // an article. The write rules check this
+              publishedAt: '$jsonpad-var:now',
+            },
+          });
+        } else {
+          // Merged into the article, so author and publishedAt stay as they are
+          await jsonpad.updateItemData(JSONPAD_LIST, id, {
+            title,
+            summary,
+            category,
+            content,
+          });
         }
 
         this.$refs.editorDialog.close();
@@ -412,7 +384,7 @@ const app = Vue.createApp({
       }
 
       try {
-        await retrying(() => jsonpad.deleteItem(JSONPAD_LIST, article.id));
+        await jsonpad.deleteItem(JSONPAD_LIST, article.id);
         await (this.searchResults ? this.runSearch() : this.loadArticles());
       } catch (error) {
         this.error = describeError(error);

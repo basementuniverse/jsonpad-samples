@@ -37,10 +37,6 @@ const jsonpad = new JSONPad.default(
 );
 const realtime = new JSONPadRealtime.default(JSONPAD_TOKEN);
 
-// A request made with an identity only sees the items that identity created.
-// Games are shared, so we read them without one: the token can see them all
-const withoutIdentity = { ignore: true };
-
 let me = null;
 let game = null;
 
@@ -185,29 +181,22 @@ function emptyRow(text) {
 
 async function refreshLobby() {
   // The list has an index on /status with filtering turned on, so JSONPad can
-  // pick out the games in each state for us
-  const waiting = await jsonpad.fetchItems(
-    JSONPAD_LIST,
-    {
-      status: 'waiting',
-      includeData: true,
-      limit: 20,
-      order: 'createdAt',
-      direction: 'desc',
-    },
-    withoutIdentity
-  );
-  const started = await jsonpad.fetchItems(
-    JSONPAD_LIST,
-    {
-      status: 'started',
-      includeData: true,
-      limit: 50,
-      order: 'updatedAt',
-      direction: 'desc',
-    },
-    withoutIdentity
-  );
+  // pick out the games in each state for us. The token can view every game,
+  // so this finds them all, signed in or not
+  const waiting = await jsonpad.fetchItems(JSONPAD_LIST, {
+    status: 'waiting',
+    includeData: true,
+    limit: 20,
+    order: 'createdAt',
+    direction: 'desc',
+  });
+  const started = await jsonpad.fetchItems(JSONPAD_LIST, {
+    status: 'started',
+    includeData: true,
+    limit: 50,
+    order: 'updatedAt',
+    direction: 'desc',
+  });
 
   const isMine = item => item.data.participantIds.includes(me.id);
   const mine = [...waiting.data, ...started.data].filter(isMine);
@@ -327,12 +316,9 @@ function closeGame() {
 
 async function reloadGame() {
   try {
-    game = await jsonpad.fetchItem(
-      JSONPAD_LIST,
-      game.id,
-      { includeData: true },
-      withoutIdentity
-    );
+    game = await jsonpad.fetchItem(JSONPAD_LIST, game.id, {
+      includeData: true,
+    });
     render();
   } catch (error) {
     // The game was cancelled

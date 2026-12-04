@@ -37,10 +37,6 @@ const jsonpad = new JSONPad.default(
   RETRY
 );
 
-// A request made with an identity only sees the items that identity created.
-// Everyone sees every post, so posts are read without one
-const withoutIdentity = { ignore: true };
-
 let me = null;
 let posts = [];
 
@@ -156,15 +152,19 @@ elements.signInForm.addEventListener('submit', async event => {
 
 async function refresh() {
   // The posts list has a sortable index on /voteCount, so JSONPad can put the
-  // most popular posts first
-  const page = await jsonpad.fetchItems(
-    POSTS,
-    { order: 'votes', direction: 'desc', includeData: true, limit: 50 },
-    withoutIdentity
-  );
+  // most popular posts first. The token can view every post, so signed in or
+  // not, everyone sees them all
+  const page = await jsonpad.fetchItems(POSTS, {
+    order: 'votes',
+    direction: 'desc',
+    includeData: true,
+    limit: 50,
+  });
   posts = page.data;
 
-  // Made with the identity, so this only finds this person's own votes
+  // The token can only view votes with an identity (view-with-identity), and
+  // that only ever applies to the identity's own items, so this finds this
+  // person's votes and nobody else's
   const votes = await jsonpad.fetchItems(
     VOTES,
     { includeData: true, limit: 100 }

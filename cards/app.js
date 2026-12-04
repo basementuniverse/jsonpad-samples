@@ -32,11 +32,6 @@ const jsonpad = new JSONPad.default(
 );
 const realtime = new JSONPadRealtime.default(JSONPAD_TOKEN);
 
-// A request made with an identity only sees the items that identity created.
-// Games aren't created by anyone's identity (a flow creates them), so we read
-// them without one: the token can see them all
-const withoutIdentity = { ignore: true };
-
 let me = null;
 let game = null;
 
@@ -194,19 +189,17 @@ function emptyRow(text) {
 
 async function refreshLobby() {
   // The list has an index on /status with filtering turned on, so JSONPad can
-  // pick out the games in each state for us
+  // pick out the games in each state for us. Nobody's identity owns a game (a
+  // flow creates them), but the token can view every game, so this finds them
+  // all, signed in or not
   const fetchGames = (status, limit) =>
-    jsonpad.fetchItems(
-      GAMES,
-      {
-        status,
-        includeData: true,
-        limit,
-        order: 'updatedAt',
-        direction: 'desc',
-      },
-      withoutIdentity
-    );
+    jsonpad.fetchItems(GAMES, {
+      status,
+      includeData: true,
+      limit,
+      order: 'updatedAt',
+      direction: 'desc',
+    });
   const waiting = await fetchGames('waiting', 20);
   const playing = await fetchGames('playing', 50);
 
@@ -301,12 +294,7 @@ function closeGame() {
 }
 
 function fetchGame(gameId) {
-  return jsonpad.fetchItem(
-    GAMES,
-    gameId,
-    { includeData: true },
-    withoutIdentity
-  );
+  return jsonpad.fetchItem(GAMES, gameId, { includeData: true });
 }
 
 async function reloadGame() {

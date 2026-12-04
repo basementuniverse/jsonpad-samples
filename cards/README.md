@@ -304,8 +304,8 @@ time.
 Take a look at the deck, to see what's coming:
 
 ```js
-await jsonpad.fetchItem('cards-decks', game.data.deckId, { includeData: true }, { ignore: true });
-// JSONPadError (403): Token not authorized
+await jsonpad.fetchItem('cards-decks', game.data.deckId, { includeData: true });
+// JSONPadError (404): Item not found
 ```
 
 Give yourself a perfect hand:
@@ -351,10 +351,14 @@ that, so the flow sees them as `identity`.
 A move that's refused throws a `FlowError`, whose `flowMessage` is the message
 the flow's `require` node gives, like "it's not your turn".
 
-**Reading games without an identity.** A request made with an identity only
-sees the items that identity created, and games are created by the flow, not
-by anyone's identity. So every read passes `{ ignore: true }`, which leaves the
-identity out for that one request.
+**Reading games.** Games are created by the flow, not by anyone's identity,
+but the token can `view` every game, and that applies to requests made with an
+identity too. So the page reads games with its signed-in client like anything
+else, and every player sees every game. The decks are a different list that
+the token can't read at all, which is why peeking at one (above) says "not
+found". (Before 2026-12-04, a request with an identity only saw that
+identity's own items, so this sample used to pass `{ ignore: true }` on every
+read. You don't need that any more.)
 
 **The lobby.** The games list has an index on `/status` with filtering turned
 on, so `refreshLobby()` asks JSONPad for the games that are `waiting` and

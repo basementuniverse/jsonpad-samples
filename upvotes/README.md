@@ -300,7 +300,8 @@ Vote twice for the same post (vote for it on the page first):
 await jsonpad.createItem('upvotes-votes', {
   data: { postId: posts[0].id, key: `${me.id}:${posts[0].id}` },
 });
-// JSONPadError (400): Unable to create item (alias value already exists)
+// JSONPadError (409): Another item in this list already has this alias value (index "key")
+// error.errorName is "ITEM_ALIAS_IN_USE"
 ```
 
 Vote twice, with a different key:
@@ -320,10 +321,12 @@ Open [`app.js`](app.js) alongside this section.
 vote, `deleteItem()` to take a vote back. Nothing in the page knows about the
 flow.
 
-**Your votes.** A request made with an identity only sees the items that
-identity created. So `refresh()` fetches the votes list as you, which finds
-your votes and nobody else's, and fetches the posts without the identity
-(`{ ignore: true }`), because everyone sees every post.
+**Your votes.** Once you sign in, every request is made as you. The token can
+`view` every post, so `refresh()` gets all of them, signed in or not. Votes are
+different: the token can only read them with `view-with-identity`, which only
+ever applies to the identity's own items, so the same kind of request on the
+votes list finds your votes and nobody else's. That's how the page knows which
+posts you've voted for, without filtering anything itself.
 
 **The count.** After a vote, the page fades the count, and fetches the posts
 again a moment and a half later, by which time the flow has usually run. It

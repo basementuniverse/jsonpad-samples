@@ -51,10 +51,6 @@ const jsonpad = new JSONPad.default(
   RETRY
 );
 
-// A request made with an identity only sees the items that identity created,
-// and everyone should see every article, so we read them without one
-const withoutIdentity = { ignore: true };
-
 // -----------------------------------------------------------------------------
 // Talking to JSONPad
 // -----------------------------------------------------------------------------
@@ -214,11 +210,9 @@ const app = Vue.createApp({
       this.error = null;
 
       try {
-        const response = await jsonpad.fetchItems(
-          JSONPAD_LIST,
-          parameters,
-          withoutIdentity
-        );
+        // Signed in or not, this returns every article the token can view,
+        // so authors see each other's articles too
+        const response = await jsonpad.fetchItems(JSONPAD_LIST, parameters);
         this.articles = response.data;
         this.total = response.total;
       } catch (error) {

@@ -325,7 +325,7 @@ Or edit someone else's article. First find one (this uses `me` from above):
 
 ```js
 const article = (
-  await jsonpad.fetchItems('blogpad-articles', {}, { ignore: true })
+  await jsonpad.fetchItems('blogpad-articles')
 ).data.find(article => article.identity?.id !== me.id);
 ```
 
@@ -335,22 +335,29 @@ Then try to change it:
 await jsonpad.updateItemData('blogpad-articles', article.id, {
   title: 'Gotcha',
 });
-// JSONPadError (404): Item not found
+// JSONPadError (403): Item belongs to another identity
 ```
 
-It's "not found" because, as far as a signed-in author is concerned, other
-people's articles can't be changed, so there's nothing there to change.
+Everyone can read every article, but only its author can change it: the
+token's write permissions are `update-with-identity`, which only ever apply
+to the identity's own items.
 
 ## How it works
 
 Open [`app.js`](app.js) alongside this section.
 
-**Two ways of asking.** The app has one JSONPad client. Once an author signs
-in, `loginIdentity()` makes that client send the author's identity with every
-request. That's what the write permissions need. But a request made *with* an
-identity only sees the items that identity created, which is what you want in
-a to-do app and not in a blog. So every read passes `{ ignore: true }`, which
-leaves the identity out for that one request, and everyone sees every article.
+**One client, signed in or not.** The app has one JSONPad client. Once an
+author signs in, `loginIdentity()` makes that client send the author's
+identity with every request, which is what the `*-with-identity` write
+permissions need. Signing in doesn't hide anything: a request with an
+identity still sees every article the token's `view` permission allows, so
+the article list looks the same before and after. **Only mine** is the one
+read that narrows it, by filtering on `identityId`. An article in the list
+isn't necessarily yours, so the page checks `article.identity.id` before it
+offers **Edit** or **Delete**, and the API refuses anyone else's changes
+anyway. (Before 2026-12-04, a request with an identity only saw that
+identity's own items, so this sample used to pass `{ ignore: true }` on every
+read. You don't need that any more.)
 
 **Merging.** Editing an article uses `updateItemData()`, which *merges* the
 changes into the article. The page only sends the title, summary, category

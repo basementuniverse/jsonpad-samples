@@ -383,9 +383,12 @@ registers it first if nobody has used it yet. `loginIdentity()` makes the
 page's JSONPad client send that player's identity with every request after
 that.
 
-**Reading games without an identity.** A request made with an identity only
-sees the items that identity created, and games are shared. So every read
-passes `{ ignore: true }`, which leaves the identity out for that one request.
+**Reading games.** Signing in doesn't hide anything: the token can `view`
+every game, and that applies to requests made with an identity too, so both
+players read the same games with the same signed-in client. (Before
+2026-12-04, a request with an identity only saw that identity's own items, so
+this sample used to pass `{ ignore: true }` on every read. You don't need that
+any more.)
 
 **The lobby.** The list has an index on `/status` with filtering turned on, so
 `refreshLobby()` asks JSONPad for games with `status: 'waiting'` and

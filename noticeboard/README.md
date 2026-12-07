@@ -265,11 +265,11 @@ on everyone else's screen too.
 #### Two windows at once
 
 It's more fun with two windows side by side, or a phone and a computer. On
-the free plan, though, an account can only have **one realtime connection at
-a time**, so only the first window gets live updates. The second one says
-*Realtime connection limit reached* in the corner, and checks for changes
-every ten seconds instead. Close the first window and reload the second, and
-the second one gets the connection and goes **Live**.
+the free plan, an account can have **three realtime connections at a time**,
+shared by everyone using it, so up to three windows get live updates. A fourth
+one says *Realtime connection limit reached* in the corner, and checks for
+changes every ten seconds instead. Close one of the others and reload it, and
+it gets the connection and goes **Live**.
 
 Paid plans allow more connections at once: see
 [limits and quotas](https://jsonpad.io/docs/limits-and-quotas). Since the token

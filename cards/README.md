@@ -86,7 +86,7 @@ It takes about ten minutes. You'll need:
   GitHub (the green **Code** button, then **Download ZIP**).
 
 You don't need a server, a database or a credit card: the free plan is plenty.
-It allows two flows, and this sample uses one.
+It allows five flows, and this sample uses one.
 
 ### Step 1: Create a JSONPad account
 
@@ -289,9 +289,10 @@ under **Games waiting for a player**: click to join. The player who started the
 game goes first.
 
 > [!NOTE]
-> On the free plan, an account can have **one realtime connection at a
-> time**, so only the first window sees moves the instant they're made. The
-> other checks for moves every five seconds instead. Paid plans allow more
+> On the free plan, an account can have **three realtime connections at a
+> time**, shared by everyone using it, so both windows see moves the instant
+> they're made. A window that can't get a connection (a fourth one, say)
+> checks for moves every five seconds instead. Paid plans allow more
 > connections: see
 > [limits and quotas](https://jsonpad.io/docs/limits-and-quotas).
 
@@ -407,7 +408,7 @@ without the file getting out of date.
 | "Token not authorized" when signing in | The `register` and `authenticate` permissions: is the group `cards-players`? |
 | "Token not authorized" when starting a game | The `run-with-identity` permission (step 6). Did you use the game's token, not the setup token? |
 | "Flow not found" | Did the sync in step 5 apply? Is the flow **Active** on its page in the dashboard? |
-| "Max flows exceeded" when syncing | The free plan allows two flows: delete one you don't need in the dashboard |
+| "Max flows exceeded" when syncing | The free plan allows five flows: delete one you don't need in the dashboard |
 | "Rate limit exceeded" | The free plan allows 60 requests a minute across the whole account, and two open games use about half of that. Wait a minute |
 | The other player's moves take a few seconds to appear | That window doesn't have a realtime connection. See the note in step 8 |
 

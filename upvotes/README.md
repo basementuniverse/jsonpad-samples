@@ -74,7 +74,7 @@ It takes about ten minutes. You'll need:
   GitHub (the green **Code** button, then **Download ZIP**).
 
 You don't need a server, a database or a credit card: the free plan is plenty.
-It allows two flows, and this sample uses one.
+It allows five flows, and this sample uses one.
 
 ### Step 1: Create a JSONPad account
 
@@ -364,7 +364,7 @@ jsonpad sync-schema
 | "Token not authorized" when signing in | The `register` and `authenticate` permissions: is the group `upvotes-people`? |
 | "Token not authorized" when posting or voting | The item permissions: are the list ids right? Did you use the page's token, not the setup token? |
 | Votes are saved, but the count never changes | Is the flow **Active** on its page in the dashboard? Its run log says what happened to each vote |
-| "Max flows exceeded" when syncing | The free plan allows two flows: delete one you don't need in the dashboard |
+| "Max flows exceeded" when syncing | The free plan allows five flows: delete one you don't need in the dashboard |
 | "Rate limit exceeded" | The free plan allows 60 requests a minute across the whole account. Wait a minute |
 
 ## Find out more

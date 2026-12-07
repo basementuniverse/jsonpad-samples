@@ -302,11 +302,11 @@ In the first window, click **Start a new game**. In the second, it appears
 under **Games waiting for a player**: click to join, and take turns.
 
 > [!NOTE]
-> On the free plan, an account can have **one realtime connection at a
-> time**, so only the first window gets moves the instant they're made. The
-> other one says *Realtime connection limit reached* at the bottom, and checks
-> for moves every five seconds instead. That's enough to play, and paid plans
-> allow more connections: see
+> On the free plan, an account can have **three realtime connections at a
+> time**, shared by everyone using it, so both windows get moves the instant
+> they're made. A window that can't get a connection (a fourth one, say) says
+> *Realtime connection limit reached* at the bottom, and checks for moves
+> every five seconds instead. Paid plans allow more connections: see
 > [limits and quotas](https://jsonpad.io/docs/limits-and-quotas).
 
 ## Try to cheat

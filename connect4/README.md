@@ -397,9 +397,10 @@ through it.
 
 **Replacing, not merging.** Moves are written with `replaceItemData()`, which
 replaces the whole game with what's sent. The alternative, `updateItemData()`,
-*merges* what's sent into the item, and merging two arrays joins them
-together: every move would add the whole history again. The rules would refuse
-that, rightly.
+*merges* what's sent into the item as a JSON merge patch, where an array
+replaces the whole array. That would work too, but a move changes most of the
+game anyway. (Before 2026-12-08, merging joined arrays together, so every move
+would have added the whole history again.)
 
 **Keeping up.** The page listens for realtime events on the list: a move by the
 other player arrives as an `item-updated` event carrying the game, and new or

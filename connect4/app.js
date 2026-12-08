@@ -263,8 +263,8 @@ async function joinGame(item) {
 
   try {
     // replaceItemData() sends the whole game, and it replaces what's there.
-    // updateItemData() would merge it in instead, and merging two arrays
-    // joins them together, which the rules would (rightly) refuse
+    // updateItemData() would merge it in instead (a JSON merge patch, so the
+    // arrays would be replaced too)
     const updated = await jsonpad.replaceItemData(JSONPAD_LIST, item.id, {
       ...item.data,
       participantIds: [...item.data.participantIds, me.id],
